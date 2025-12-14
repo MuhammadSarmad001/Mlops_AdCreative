@@ -425,8 +425,10 @@ done
 
 #### Cleanup
 
+
 ```bash
 # Stop Prometheus and Grafana
+# check github actions
 docker compose down
 
 # Remove volumes (data persists)
