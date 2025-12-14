@@ -1,0 +1,11 @@
+apiVersion: 1
+
+notifiers:
+  - name: Prometheus Alerts
+    type: prometheus-alertmanager
+    uid: prometheus-alertmanager
+    isDefault: true
+    jsonData:
+      url: http://prometheus:9090
+    secureJsonData: {}
+    version: 1

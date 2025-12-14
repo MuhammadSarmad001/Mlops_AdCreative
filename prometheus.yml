@@ -1,0 +1,44 @@
+# Prometheus Configuration
+# Target scrape interval and evaluation interval
+global:
+  scrape_interval: 15s          # How often to scrape targets
+  evaluation_interval: 15s      # How often to evaluate rules
+  external_labels:
+    monitor: 'mlops-monitoring'
+
+# Alertmanager configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+# Load rules once and periodically evaluate them
+rule_files:
+  - "prometheus_alerts.yml"
+
+# Scrape configurations
+scrape_configs:
+  # Prometheus self-monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Model Inference Exporter
+  # NOTE: Update the 'targets' URL to match your inference app deployment
+  # For local development: http://localhost:5001
+  # For Docker: http://inference_app:5001 (if using docker-compose)
+  # For Kubernetes: http://inference-service.default.svc.cluster.local:5001
+  - job_name: 'model-inference'
+    metrics_path: '/metrics'
+    scrape_interval: 5s
+    static_configs:
+      - targets: ['172.17.0.1:5001']  # For Linux: Docker host gateway IP
+        labels:
+          service: 'inference'
+          environment: 'development'
+
+  # Alternative targets configuration:
+  # Use '172.17.0.1:5000' if running on Linux (Docker host gateway IP, port where inference app runs)
+  # Use 'host.docker.internal:5001' if running on Mac/Windows with Docker Desktop
+  # Use 'inference_app:5001' if both are in same docker-compose network
+  # Use 'localhost:5001' if running prometheus on host machine

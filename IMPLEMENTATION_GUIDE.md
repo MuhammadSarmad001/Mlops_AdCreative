@@ -243,6 +243,196 @@ export AIRFLOW_HOME=/home/sarmad/Study/MLOPs/Proj/airflow_home
 airflow dags trigger marketing_creative_pipeline
 ```
 
+### 6. Setup Prometheus & Grafana for Model Monitoring
+
+This section sets up Prometheus (metrics collection) and Grafana (visualization) to monitor the inference service metrics in real-time.
+
+#### Prerequisites
+
+- Docker and Docker Compose installed
+- Inference Flask app running (see Step 4 above)
+
+#### Configuration Details
+
+**Prometheus Configuration** (`prometheus.yml`):
+- Scrapes metrics from the inference app's `/metrics` endpoint
+- Default target: `host.docker.internal:5001` (for Docker accessing host localhost)
+- Scrape interval: 5 seconds
+- Supports different deployment scenarios:
+  - **Local (Prometheus on host)**: `localhost:5001`
+  - **Docker (Prometheus in container, inference on host)**: `host.docker.internal:5001`
+  - **Docker Compose (same network)**: `inference_app:5001`
+  - **Kubernetes**: `inference-service.default.svc.cluster.local:5001`
+
+**Grafana Configuration**:
+- Pre-configured with Prometheus datasource
+- Includes sample dashboard for model inference monitoring
+- Username: `admin`
+- Password: `admin`
+
+#### Running Prometheus & Grafana
+
+```bash
+# Start Prometheus and Grafana containers
+docker- ompose up -d
+
+# Verify containers are running
+docker compose ps
+```
+
+**Prometheus UI**: `http://localhost:9090`
+**Grafana UI**: `http://localhost:3000`
+
+#### Monitoring Metrics
+
+The inference app exports the following metrics to Prometheus:
+
+1. **`model_inference_total`** (Counter)
+   - Total number of inferences by endpoint and status
+   - Labels: `endpoint`, `status`
+
+2. **`model_inference_duration_seconds`** (Histogram)
+   - Inference latency with predefined buckets (0.1s, 0.5s, 1.0s, 2.5s, 5.0s, 10.0s)
+   - Labels: `endpoint`
+   - Use percentiles (p95, p99) for latency SLOs
+
+3. **`model_inference_errors_total`** (Counter)
+   - Total number of inference errors
+   - Labels: `endpoint`, `error_type`
+
+4. **`model_quality_score`** (Gauge)
+   - Model quality score (0-1 range)
+   - Labels: `model_version`
+
+5. **`model_loaded`** (Gauge)
+   - Whether model is loaded (1=yes, 0=no)
+
+6. **`model_inference_throughput_requests_per_minute`** (Gauge)
+   - Current throughput (requests per minute)
+
+#### Grafana Dashboard
+
+A pre-built dashboard (`model-inference-dashboard.json`) is automatically provisioned with panels for:
+
+- **Inference Request Rate**: Requests per minute by endpoint
+- **Inference Latency**: p95 and p99 percentile latencies
+- **Model Status**: Whether model is loaded
+- **Error Rate**: Errors per minute by endpoint type
+- **Model Quality Score**: Visual indicator of model quality
+- **Throughput**: Requests per minute
+
+#### Updating Target IP Address
+
+When deploying the inference app to a different location (Docker Compose, Kubernetes, etc.), update the target in `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: 'model-inference'
+    metrics_path: '/metrics'
+    scrape_interval: 5s
+    static_configs:
+      - targets: ['<INFERENCE_APP_IP>:5001']  # Change this IP/hostname
+        labels:
+          service: 'inference'
+          environment: 'production'
+```
+
+Then reload Prometheus:
+```bash
+# If running in Docker
+docker-compose restart prometheus
+
+# If running locally, restart the prometheus process
+```
+
+#### Alerts Configuration
+
+Prometheus is configured with alert rules for **failures** and **performance degradation**. These alerts are defined in `prometheus_alerts.yml`:
+
+**Critical Alerts (Severity: Critical)**:
+
+1. **HighInferenceErrorRate** (> 5% error rate for 5 minutes)
+   - Indicates significant failures in inference requests
+   - Action: Check logs and model status
+
+2. **ModelNotLoaded** (1 minute)
+   - Model failed to load or unloaded unexpectedly
+   - Action: Restart inference service
+
+3. **PrometheusScrapingTargetDown** (2 minutes)
+   - Cannot scrape metrics from inference app
+   - Action: Check if inference app is running
+
+4. **ConsecutiveRequestFailures** (> 5 errors in 2 minutes)
+   - Multiple consecutive inference failures
+   - Action: Check error logs
+
+**Warning Alerts (Severity: Warning)**:
+
+5. **HighInferenceLatencyP95** (> 1.0 second for 5 minutes)
+   - p95 latency degradation detected
+   - Action: Optimize model or check resource usage
+
+6. **HighInferenceLatencyP99** (> 2.0 seconds for 5 minutes)
+   - p99 latency degradation detected
+   - Action: Investigate performance issues
+
+7. **LowModelQualityScore** (< 70% for 5 minutes)
+   - Model quality score below threshold
+   - Action: Retrain or rollback model
+
+8. **ZeroInferenceThroughput** (0 requests for 10 minutes)
+   - No requests being processed
+   - Action: Check if inference endpoint is healthy
+
+#### Viewing Alerts
+
+**In Prometheus**:
+```
+http://localhost:9090/alerts
+```
+
+Shows all defined alert rules and their status:
+- ✅ Green: Alert condition not met (OK)
+- 🟡 Yellow: Alert pending (condition met, but threshold time not reached)
+- 🔴 Red: Alert firing (condition met and threshold time exceeded)
+
+**In Grafana**:
+1. A dedicated "Model Inference - Alert Conditions" dashboard shows all alert metrics
+2. Navigate to: `http://localhost:3000/d/model-alerts-dashboard`
+3. Visual indicators show which metrics are triggering alerts:
+   - Error Rate with 5% threshold line
+   - Model Status (loaded/down)
+   - Latency with 1s (p95) and 2s (p99) thresholds
+   - Quality Score with 70% threshold
+   - Throughput monitoring
+
+**Testing Alerts**:
+
+You can test alerts by triggering conditions:
+```bash
+# Simulate high error rate
+# Send invalid requests to /predict endpoint multiple times
+for i in {1..10}; do
+  curl -X POST http://localhost:5001/predict \
+    -H "Content-Type: application/json" \
+    -d '{"invalid": "data"}' 2>/dev/null
+done
+
+# Check Prometheus alerts page after 5 minutes
+# Alert should fire after error rate exceeds 5%
+```
+
+#### Cleanup
+
+```bash
+# Stop Prometheus and Grafana
+docker compose down
+
+# Remove volumes (data persists)
+docker compose down -v  # Add -v to remove volumes too
+```
+
 ---
 
 ## Testing

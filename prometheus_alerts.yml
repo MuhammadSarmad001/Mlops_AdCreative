@@ -1,0 +1,108 @@
+# Prometheus Alert Rules for Model Inference Monitoring
+# Alerts for failures and performance degradation
+
+groups:
+  - name: model_inference_alerts
+    interval: 30s
+    rules:
+      # Alert 1: High Error Rate
+      - alert: HighInferenceErrorRate
+        expr: |
+          (sum(rate(model_inference_total{status="error"}[5m])) by (endpoint) /
+           sum(rate(model_inference_total[5m])) by (endpoint)) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          component: inference
+        annotations:
+          summary: "High inference error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} (threshold: 5%)"
+          dashboard_url: "http://localhost:3000/d/model-inference-dashboard"
+
+      # Alert 2: Model Not Loaded
+      - alert: ModelNotLoaded
+        expr: model_loaded == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: inference
+        annotations:
+          summary: "Model is not loaded"
+          description: "Inference model failed to load or unloaded unexpectedly"
+          dashboard_url: "http://localhost:3000/d/model-inference-dashboard"
+
+      # Alert 3: Inference Latency Degradation (p95)
+      - alert: HighInferenceLatencyP95
+        expr: |
+          histogram_quantile(0.95, rate(model_inference_duration_seconds_bucket[5m])) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+          component: inference
+        annotations:
+          summary: "Inference latency degradation detected (p95)"
+          description: "p95 latency is {{ $value | humanizeDuration }} (threshold: 1s) for {{ $labels.endpoint }} endpoint"
+          dashboard_url: "http://localhost:3000/d/model-inference-dashboard"
+
+      # Alert 4: Inference Latency Degradation (p99)
+      - alert: HighInferenceLatencyP99
+        expr: |
+          histogram_quantile(0.99, rate(model_inference_duration_seconds_bucket[5m])) > 2.0
+        for: 5m
+        labels:
+          severity: warning
+          component: inference
+        annotations:
+          summary: "Inference latency degradation detected (p99)"
+          description: "p99 latency is {{ $value | humanizeDuration }} (threshold: 2s) for {{ $labels.endpoint }} endpoint"
+          dashboard_url: "http://localhost:3000/d/model-inference-dashboard"
+
+      # Alert 5: Low Model Quality Score
+      - alert: LowModelQualityScore
+        expr: model_quality_score < 0.70
+        for: 5m
+        labels:
+          severity: warning
+          component: model
+        annotations:
+          summary: "Model quality score is low"
+          description: "Model quality score is {{ $value | humanizePercentage }} (threshold: 70%) for model version {{ $labels.model_version }}"
+          dashboard_url: "http://localhost:3000/d/model-inference-dashboard"
+
+      # Alert 6: Zero Throughput (No Requests)
+      - alert: ZeroInferenceThroughput
+        expr: |
+          rate(model_inference_total[5m]) == 0 and on() up{job="model-inference"} == 1
+        for: 10m
+        labels:
+          severity: warning
+          component: inference
+        annotations:
+          summary: "No inference requests detected"
+          description: "Inference endpoint {{ $labels.endpoint }} has received 0 requests in the last 5 minutes"
+          dashboard_url: "http://localhost:3000/d/model-inference-dashboard"
+
+      # Alert 7: Prometheus Scrape Target Down
+      - alert: PrometheusScrapingTargetDown
+        expr: up{job="model-inference"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: monitoring
+        annotations:
+          summary: "Prometheus scraping target is down"
+          description: "Cannot scrape metrics from {{ $labels.instance }} (job: {{ $labels.job }})"
+          dashboard_url: "http://localhost:9090/targets"
+
+      # Alert 8: Consecutive Request Failures
+      - alert: ConsecutiveRequestFailures
+        expr: |
+          increase(model_inference_errors_total[2m]) > 5
+        for: 2m
+        labels:
+          severity: critical
+          component: inference
+        annotations:
+          summary: "Consecutive inference request failures"
+          description: "{{ $value | humanize }} errors in the last 2 minutes for {{ $labels.endpoint }} endpoint (error type: {{ $labels.error_type }})"
+          dashboard_url: "http://localhost:3000/d/model-inference-dashboard"
